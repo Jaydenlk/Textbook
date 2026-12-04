@@ -1,0 +1,13 @@
+# 本地配置（含飞书 token、本机路径）
+config.json
+# 教材与渲染图（版权）
+*.pdf
+*.png
+*.jpg
+!docs/**/*.png
+# 工作产物
+work/
+验算/
+__pycache__/
+*.pyc
+_publish_part.xml

@@ -1,0 +1,38 @@
+<!-- 例题模板：题目 → 思路 → 答案 → 完整过程（折叠）→ 常见疑问。下面三题分别是单步题、多步题、非常规题。 -->
+
+<h2>第 2 题（23）</h2>
+<p>题目：</p>
+<p align="center"><latex>\int\cot^{2}x\,\mathrm{d}x</latex></p>
+<p><b>思路</b>：① 查表 ✗ 表里没有 cot²x → ② 变形 ✓ 用 1+cot²x=csc²x 拆成两项 → ⑦ 求导验算</p>
+<p><b>答案</b>：</p>
+<p align="center"><latex>-\cot x-x+C</latex></p>
+<h3>完整过程</h3>
+<p><b>【变形】</b>由 1+cot²x=csc²x，得 cot²x=csc²x−1。</p>
+<p align="center"><latex>\int\cot^{2}x\,\mathrm{d}x=\int(\csc^{2}x-1)\,\mathrm{d}x</latex></p>
+<p><b>【积分】</b>两项都在表里：</p>
+<p align="center"><latex>\int(\csc^{2}x-1)\,\mathrm{d}x=-\cot x-x+C</latex></p>
+<p><b>【验算】</b>(−cot x−x)′=csc²x−1=cot²x，对上了。</p>
+
+<h2>课堂例 10</h2>
+<p>题目：</p>
+<p align="center"><latex>\int\frac{\mathrm{d}x}{1+\sqrt{x}}</latex></p>
+<p><b>思路</b>：① 查表 ✗ 表里没有这种形状 → ② 变形 ✗ 分母 1+√x 无法拆项 → ③ 凑微分 ✗ 没有 1/√x 与 dx 配套 → ④ 换元 ✓ 令 t=√x 把根号拆掉 → 换元后得 2t/(1+t)，② 变形 ✓ 分子写成 2(1+t)−2 拆成两项 → ⑦ 求导验算</p>
+<p><b>答案</b>：</p>
+<p align="center"><latex>2\sqrt{x}-2\ln(1+\sqrt{x})+C</latex></p>
+<h3>完整过程</h3>
+<p><b>【换元】</b>令 t=√x，则 x=t²，dx=2t dt，且 t≥0。</p>
+<p align="center"><latex>\int\frac{\mathrm{d}x}{1+\sqrt{x}}=\int\frac{2t}{1+t}\,\mathrm{d}t</latex></p>
+<p><b>【变形】</b>2t=2(1+t)−2，所以被积函数是 2−2/(1+t)。</p>
+<p align="center"><latex>\int\frac{2t}{1+t}\,\mathrm{d}t=2\bigl(t-\ln(1+t)\bigr)+C</latex></p>
+<p><b>【回代】</b>t=√x，因为 1+t&gt;0，对数里不必写绝对值。</p>
+<p align="center"><latex>2\sqrt{x}-2\ln(1+\sqrt{x})+C</latex></p>
+<p><b>【验算】</b>求导得 1/(1+√x)，对上了。</p>
+<p><b>常见疑问</b>：为什么不先凑微分？因为 1+√x 的导数是 1/(2√x)，题里只有 dx，没有 1/√x 配对，凑不出来。</p>
+
+<h2>第 1 题（1）</h2>
+<p>题目：验证</p>
+<p align="center"><latex>\int\frac{\mathrm{d}x}{\sqrt{x^{2}+1}}=\ln\bigl(x+\sqrt{x^{2}+1}\bigr)+C</latex></p>
+<p><b>思路</b>：求导验证——对右边求导，看是否等于左边的被积函数。</p>
+<p><b>答案</b>：等式成立。</p>
+<h3>完整过程</h3>
+<p>……</p>

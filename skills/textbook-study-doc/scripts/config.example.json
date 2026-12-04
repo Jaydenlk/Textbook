@@ -1,0 +1,18 @@
+{
+  "_说明": "复制为 config.json（不要提交到仓库）。路径可以是绝对路径，或相对 work_dir。",
+  "lark_cli": ["lark-cli"],
+  "_lark_cli_说明": "Windows 上 lark-cli.cmd 会把带引号/中文的参数弄坏，可改为 [\"node\", \"C:/Users/<你>/AppData/Local/lark-cli/node_modules/@larksuite/cli/scripts/run.js\"]",
+  "profile": "",
+  "folder_token": "<对比文件夹 token>",
+  "work_dir": ".",
+  "img_dir": "图片",
+  "captions_file": "分块/图片说明.json",
+  "fold_prefixes": ["完整过程", "加练", "答案与过程", "思路与答案"],
+  "book_image_width": 800,
+  "max_chunk_chars": 60000,
+  "books": {
+    "A": {"name": "教材 A（如 同济《高等数学》上册第八版）", "pdf": "<教材A.pdf 路径>", "offset": 16},
+    "B": {"name": "教材 B（如 苏德矿《微积分》）", "pdf": "<教材B.pdf 路径>", "offset": 15}
+  },
+  "_offset_说明": "offset = PDF 页序号(从0计) − 书中页码。拿目录页或任一印有页码的页对一下即可。"
+}
