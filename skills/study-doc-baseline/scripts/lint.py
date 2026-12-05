@@ -41,7 +41,8 @@ def main():
     for pos, lv, t in [h for h in hs if h[1] == 2 and not h[2].startswith(SKIP_H2)]:
         end = next((h[0] for h in hs if h[0] > pos and h[1] <= 2), len(new))
         body = new[pos:end]
-        if not re.search(r"第\s*\d+\s*题|例\s*\d+|例[一二三四五六七八九十]+|自测", t):
+        if not re.search(r"第\s*[(（]?\s*\d+\s*[)）]?\s*(\([\d)(（）]+\))?\s*题|例\s*\d+|例[一二三四五六七八九十]+|自测"
+                         r"|(阅读|填空|设计)\s*(程序)?\s*\d+|程序\s*\d+", t):
             continue
         problems += 1
         miss = [k for k, pat in (("思路", r"<b>思路</b>"), ("答案", r"<b>答案</b>"),
