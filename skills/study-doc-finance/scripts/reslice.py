@@ -2,7 +2,7 @@
 内容不改写；图片和图注一起拷过去。
 
 放置规则：
-  概念小节 → 标注的第一讲（第一次讲到的地方），其余标注的讲放一条 📌 链接提示。
+  概念小节 → 标注的第一讲（第一次讲到的地方），其余标注的讲在概念篇末尾「本讲还讲到的内容」里列一条指引。
   例题小节、概念篇的「本篇规条 / 自测」→ 标注的讲 ∪ 正文引用到的讲 里最晚的一讲（学完要用到的内容才做题），不放提示。
 
 用法:
@@ -79,6 +79,7 @@ def main():
     work = Path(a.work); out = work / a.out
     lo, hi = map(int, a.days.split("-"))
     per = {d: {"概念": [], "例题": []} for d in range(lo, hi + 1)}
+    ptr = {d: [] for d in range(lo, hi + 1)}  # 跨讲概念小节在其余讲的提示，集中放在该讲概念篇末尾
     untagged = []
     blocks = sorted([d for d in work.iterdir() if d.is_dir() and ((d / "概念.xml").exists() or (d / "例题.xml").exists()) and d.name != a.out and d.name not in a.skip.split(",")],
                     key=lambda p: p.name)
@@ -103,25 +104,25 @@ def main():
                     continue  # 例题和概念篇末尾的规条 / 自测：放最晚一讲
                 per[days[0]][kind].append((b, bname, sec))
                 for d in days[1:]:
-                    per[d][kind].append((b, bname, f"<p>📌 「{plain}」也讲到本讲内容，放在 {a.tag}{days[0]} 篇（{bname}）。</p>"))
+                    ptr[d].append(f"<li>「{plain}」→ {a.tag}{days[0]} 篇（{bname}）</li>")
     skip_days = {int(x) for x in a.skip_days.split(",") if x.strip()}
     print(f"块 {len(blocks)} 个；没有标注来源讲的 h2：{len(untagged)} 个")
     for u in untagged:
         print("  ✗", u)
     for d, kinds in per.items():
-        n = {k: sum(1 for s in v if not s[2].startswith("<p>📌")) for k, v in kinds.items()}
+        n = {k: len(v) for k, v in kinds.items()}
         print(f"  {a.tag}{d}：概念 {n['概念']} 节，例题 {n['例题']} 节" + ("（空）" if not any(n.values()) else ""))
     if a.check:
         return
     missing = []
     for d, kinds in per.items():
-        if not any(kinds.values()):
+        if not any(kinds.values()) and not ptr[d]:
             continue
         od = out / f"{a.tag}{d:02d}"
         (od / "图片").mkdir(parents=True, exist_ok=True)
         caps = {}
         for kind, secs in kinds.items():
-            if not secs:
+            if not secs and not (kind == "概念" and ptr[d]):
                 continue
             src = sorted({s[1] for s in secs})
             xml = [f"<title>{a.tag}{d}｜{kind}篇</title>", DECL,
@@ -151,6 +152,9 @@ def main():
                         c = json.loads(cj.read_text(encoding="utf-8"))
                         if img in c:
                             caps[img] = c[img]
+            if kind == "概念" and ptr[d]:
+                xml.append("<h1>本讲还讲到的内容（放在其他讲）</h1>")
+                xml.append("<ul>" + "".join(ptr[d]) + "</ul>")
             (od / f"{kind}.xml").write_text("\n".join(xml), encoding="utf-8")
         (od / "图片" / "图片说明.json").write_text(json.dumps(caps, ensure_ascii=False, indent=1), encoding="utf-8")
     print("缺图", len(missing))
