@@ -8,6 +8,12 @@
   python trade_calc.py add   --entry 50 --shares 1000 --stop-price 47.5 --add-price 55 --add-shares 500 --new-stop 52
   python trade_calc.py streak --risk 1% --n 10                           # 连亏 n 笔后的账户回撤
 """
+import sys
+for _st in (sys.stdout, sys.stderr):
+    try:
+        _st.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 import argparse
 
 
@@ -27,20 +33,23 @@ def size(a):
         if a.entry:
             print(f"按 {a.entry} 买入约 {int(amt / a.entry + 1e-9):,} 股")
     if stop > 0.08:
-        print("⚠ 止损幅度超过 8%（TTT：单笔最大亏损接受程度一般 8%，讲师自己多在 5–6%；潜在回报很大时可放宽，但要把仓位做小，Day10 00:04:23）")
+        print("⚠ 止损幅度超过 8%（TTT：单笔最大亏损接受程度一般 8%，讲师自己多在 5–6%；潜在回报很大时可放宽，但要把仓位做小，Day10 00:04:23；做空的上限按 Day21 另算）")
     if p > 1 / 3:
         print("⚠ 仓位超过总资金 1/3：按课程规则要降到 1/3 以内")
 
 
 def r(a):
-    risk = a.entry - a.stop_price
-    reward = a.target - a.entry
+    side = 1 if a.stop_price < a.entry else -1  # 止损在进场价上方 = 做空
+    risk = (a.entry - a.stop_price) * side
+    reward = (a.target - a.entry) * side
+    if side < 0:
+        print("（按做空计算：止损在上方、目标在下方）")
     print(f"风险 {risk:.4g}（{risk / a.entry:.2%}），回报 {reward:.4g}（{reward / a.entry:.2%}）→ 回报风险比 {reward / risk:.2f} : 1")
     rr = reward / risk
     if rr < 2:
         print("⚠ 低于 2:1（TTT：到最近阻力至少 2:1、最好 3:1，Day10 00:07:10）")
     elif rr < 5:
-        print("提示：TTT 讲师的目标是 5:1（Day10），实际平均约 3:1")
+        print("达到 2:1 底线（5:1 是讲师的理想目标、不是门槛；打折后实际平均约 3:1，Day10）")
 
 
 def add(a):
