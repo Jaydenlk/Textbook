@@ -25,9 +25,9 @@ def size(a):
         amt = a.account * p
         print(f"账户 {a.account:,.0f} → 买入金额 {amt:,.0f}，止损时亏 {a.account * risk:,.0f}")
         if a.entry:
-            print(f"按 {a.entry} 买入约 {int(amt // a.entry):,} 股")
+            print(f"按 {a.entry} 买入约 {int(amt / a.entry + 1e-9):,} 股")
     if stop > 0.08:
-        print("⚠ 止损幅度超过 8%：按课程规则，这笔交易不值得做（或换更近的止损位）")
+        print("⚠ 止损幅度超过 8%（TTT：单笔最大亏损接受程度一般 8%，讲师自己多在 5–6%；潜在回报很大时可放宽，但要把仓位做小，Day10 00:04:23）")
     if p > 1 / 3:
         print("⚠ 仓位超过总资金 1/3：按课程规则要降到 1/3 以内")
 
@@ -36,8 +36,11 @@ def r(a):
     risk = a.entry - a.stop_price
     reward = a.target - a.entry
     print(f"风险 {risk:.4g}（{risk / a.entry:.2%}），回报 {reward:.4g}（{reward / a.entry:.2%}）→ 回报风险比 {reward / risk:.2f} : 1")
-    if reward / risk < 5:
-        print("⚠ 低于 5:1：按课程数学优势规则，不够格")
+    rr = reward / risk
+    if rr < 2:
+        print("⚠ 低于 2:1（TTT：到最近阻力至少 2:1、最好 3:1，Day10 00:07:10）")
+    elif rr < 5:
+        print("提示：TTT 讲师的目标是 5:1（Day10），实际平均约 3:1")
 
 
 def add(a):

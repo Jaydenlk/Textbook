@@ -9,10 +9,13 @@
                                   {"pct": 10, "days": 8}, {"pct": -6, "days": 6, "vol": 0.4},
                                   {"pct": 8, "days": 3, "vol": 2.0}],
                      "marks": [{"type": "entry", "day": -3}, {"type": "stop", "price": 0.94, "rel": "last_low"}]}
-      pct 是这一段的涨跌幅（%），vol 是成交量相对基准的倍数；warmup 天数只用来让均线有值，不画出来。
+      pct 是这一段的涨跌幅（%，段终点精确等于它），vol 是成交量相对基准的倍数，noise 是日波动率（%，默认 1.2，
+      可写在 spec 顶层或某一段）；warmup 天数只用来让均线有值，不画出来。可选："weekly": true（周线示意，
+      默认均线 10/30/40 周）、"vol_ma": 50（成交量子图加均量线）。横轴显示"第 N 天/周"，运行时打印每段实际幅度。
+  python chart_tool.py anatomy out.png        # 单根 K 线结构图（开高低收、实体、影线）
       day 为负数表示倒数第几天；stop 可给绝对价 price，或 rel="last_low"（price 为乘数）。
   python chart_tool.py case TICKER 2024-09-01 2024-11-15 out.png [--mas 20,50,150,200] [--weekly] [--hide]
-                            [--marks marks.json] [--title 标题]
+                            [--marks marks.json] [--title 标题] [--vol-ma 50]
       marks.json 例：[{"type": "entry", "date": "2024-10-15", "price": 11.0}, {"type": "stop", "price": 9.5},
                       {"type": "exit", "date": "2024-11-08", "price": 22.0}, {"type": "text", "date": "2024-10-16", "price": 17, "text": "跳空"}]
       --hide：隐藏股票名，横轴改为"第 N 天"，价格换算成首日收盘 = 100（百分比关系不变）。
@@ -57,29 +60,57 @@ def to_weekly(d):
 
 
 def synth(spec):
+    """按段生成合成行情。每段终点精确等于 pct（布朗桥：段内随机游走，再把终点拉回目标）。
+    noise = 日波动率（%，默认 1.2）；越大红绿越交错、段内起伏越大，但段终点不变。"""
+    import math
     rnd = random.Random(spec.get("seed", 1))
     price = float(spec.get("start", 50))
-    rows, base_vol = [], 1_000_000
-    segs = [{"pct": spec.get("warmup_pct", 5), "days": spec.get("warmup", 220), "vol": 1.0, "noise": 0.6}] + spec["segments"]
-    for sg in segs:
-        n = sg["days"]
-        step = (1 + sg["pct"] / 100) ** (1 / n)
-        noise = sg.get("noise", 0.25)
-        for _ in range(n):
-            o = price
-            c = price * step * (1 + rnd.uniform(-noise, noise) * abs(step - 1 or 0.004))
-            hi = max(o, c) * (1 + rnd.uniform(0.001, 0.012))
-            lo = min(o, c) * (1 - rnd.uniform(0.001, 0.012))
-            v = base_vol * sg.get("vol", 1.0) * rnd.uniform(0.8, 1.2)
-            rows.append((o, hi, lo, c, v))
+    rows, base_vol, report = [], 1_000_000, []
+    warm = {"pct": spec.get("warmup_pct", 5), "days": spec.get("warmup", 220), "vol": 1.0, "noise": 1.0, "_warm": True}
+    for sg in [warm] + spec["segments"]:
+        n, L = sg["days"], math.log(1 + sg["pct"] / 100)
+        vol = sg.get("noise", spec.get("noise", 1.2)) / 100
+        e = [rnd.gauss(0, vol) for _ in range(n)]
+        tot, cum, seg_start = sum(e), 0.0, price
+        for i in range(n):
+            cum += e[i]
+            c = seg_start * math.exp(cum - (i + 1) / n * tot + (i + 1) / n * L)
+            o = price * (1 + rnd.gauss(0, vol * 0.3))
+            hi = max(o, c) * (1 + abs(rnd.gauss(0, vol * 0.5)))
+            lo = min(o, c) * (1 - abs(rnd.gauss(0, vol * 0.5)))
+            rows.append((o, hi, lo, c, base_vol * sg.get("vol", 1.0) * rnd.uniform(0.8, 1.2)))
             price = c
-    idx = pd.bdate_range("2020-01-01", periods=len(rows))
+        if not sg.get("_warm"):
+            report.append((sg["pct"], (price / seg_start - 1) * 100, n))
+    freq = "W-FRI" if spec.get("weekly") else "B"
+    idx = pd.date_range("2020-01-03", periods=len(rows), freq=freq)
     d = pd.DataFrame(rows, index=idx, columns=["Open", "High", "Low", "Close", "Volume"])
+    for k, (want, got, n) in enumerate(report, 1):
+        print(f"  第 {k} 段：计划 {want:+.1f}%，实际 {got:+.1f}%（{n} 根）")
     return d, spec.get("warmup", 220)
 
 
+def anatomy(out):
+    """单根 K 线结构图：一根阳线、一根阴线，标注开、高、低、收、实体、影线。"""
+    fig, ax = plt.subplots(figsize=(10, 7))
+    for x, (o, h, l, c), col, name in ((1, (40, 80, 20, 70), "#d62728", "阳线（收 > 开）"), (3, (70, 80, 20, 40), "#2ca02c", "阴线（收 < 开）")):
+        ax.plot([x, x], [l, h], color=col, lw=2)
+        ax.add_patch(plt.Rectangle((x - 0.35, min(o, c)), 0.7, abs(c - o), color=col))
+        for y, t in ((h, "最高价"), (l, "最低价")):
+            ax.annotate(t, (x, y), (x + 0.55, y), fontsize=13, va="center", arrowprops=dict(arrowstyle="-", color="#888"))
+        ax.annotate("收盘价" if c > o else "开盘价", (x + 0.35, max(o, c)), (x + 0.55, max(o, c) - 4), fontsize=13)
+        ax.annotate("开盘价" if c > o else "收盘价", (x + 0.35, min(o, c)), (x + 0.55, min(o, c) + 1), fontsize=13)
+        ax.text(x, 8, name, ha="center", fontsize=14)
+    ax.text(0.2, 55, "实体", fontsize=13); ax.text(0.2, 76, "上影线", fontsize=13); ax.text(0.2, 28, "下影线", fontsize=13)
+    ax.set_xlim(0, 4.6); ax.set_ylim(0, 90); ax.axis("off")
+    ax.set_title("一根 K 线 = 一段时间的开盘、最高、最低、收盘", fontsize=15)
+    fig.savefig(out, dpi=100, bbox_inches="tight", pad_inches=0.3)
+    print("已保存", out)
+
+
 # ---------- 画图 ----------
-def draw(d, show_from, out, title, mas, marks, hide=False, weekly=False):
+def draw(d, show_from, out, title, mas, marks, hide=False, weekly=False, relabel=False, vol_ma=None):
+    """hide：隐藏真实信息（价格换算、成交量相对化、横轴第 N 天/周）；relabel：只把横轴换成第 N 天/周（示意图用）。"""
     full = d.copy()
     for m in mas:
         full[f"MA{m}"] = full["Close"].rolling(m).mean()
@@ -118,12 +149,22 @@ def draw(d, show_from, out, title, mas, marks, hide=False, weekly=False):
             (entry if t == "entry" else exitp).iloc[i] = p
         elif t == "text":
             texts.append((pos(mk), mk["price"], mk["text"]))
+    if vol_ma:
+        vm = full["Volume"].rolling(vol_ma).mean().iloc[show_from:]
+        if hide:
+            vm = vm / full["Volume"].iloc[show_from:].mean() * 100
+        ap.append(mpf.make_addplot(vm, panel=1, color="#555555", width=1.0, label=f"{vol_ma} {'周' if weekly else '日'}均量"))
     if entry.notna().any():
         ap.append(mpf.make_addplot(entry, type="scatter", marker="^", markersize=160, color="#d62728"))
     if exitp.notna().any():
         ap.append(mpf.make_addplot(exitp, type="scatter", marker="v", markersize=160, color="#2ca02c"))
     kw = dict(type="candle", style=STYLE, volume=True, addplot=ap, figsize=(12, 7.5), returnfig=True,
               tight_layout=True, ylabel="价格", ylabel_lower="成交量", datetime_format="%Y-%m-%d")
+    cols = ["Low", "High"] + [f"MA{m}" for m in mas]
+    lo_y = min(v[c].min() for c in cols if v[c].notna().any())
+    hi_y = max(v[c].max() for c in cols if v[c].notna().any())
+    lo_y, hi_y = min([lo_y] + hl + [p for p in entry.dropna()]), max([hi_y] + hl + [p for p in exitp.dropna()])
+    kw["ylim"] = (lo_y - (hi_y - lo_y) * 0.05, hi_y + (hi_y - lo_y) * 0.05)  # 均线、止损线不被截掉
     if hl:
         kw["hlines"] = dict(hlines=hl, colors="#555555", linestyle="--", linewidths=1.2)
     fig, axes = mpf.plot(v, **kw)
@@ -131,14 +172,16 @@ def draw(d, show_from, out, title, mas, marks, hide=False, weekly=False):
     ax.set_title(f"{title} · {unit}" if title else unit, fontsize=15)
     for i, p, s in texts:
         ax.annotate(s, (i, p), fontsize=12, ha="center", color="#333333")
-    if hide:
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"第{int(x) + 1}天" if x >= 0 else ""))
-        axes[2].xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"第{int(x) + 1}天" if x >= 0 else ""))
+    if hide or relabel:
+        u = "周" if weekly else "天"
+        fmt = FuncFormatter(lambda x, _: f"第{int(x) + 1}{u}" if x >= 0 else "")
+        for a_ in axes:
+            a_.xaxis.set_major_formatter(fmt)
     if ap:
         handles = [h for h in ax.get_lines() if not h.get_label().startswith("_")]
         if handles:
             ax.legend(handles=handles, loc="upper left", fontsize=11)
-    fig.savefig(out, dpi=100)
+    fig.savefig(out, dpi=100, bbox_inches="tight", pad_inches=0.2)  # 标题不被裁
     print("已保存", out, f"（{n} 根 K 线）")
 
 
@@ -209,16 +252,21 @@ def main():
     p = argparse.ArgumentParser()
     sp = p.add_subparsers(dest="cmd", required=True)
     s = sp.add_parser("schematic"); s.add_argument("spec"); s.add_argument("out")
+    s = sp.add_parser("anatomy"); s.add_argument("out")
     s = sp.add_parser("case"); s.add_argument("ticker"); s.add_argument("start"); s.add_argument("end"); s.add_argument("out")
     s.add_argument("--mas", default="50,150,200"); s.add_argument("--weekly", action="store_true"); s.add_argument("--hide", action="store_true")
-    s.add_argument("--marks"); s.add_argument("--title", default="")
+    s.add_argument("--marks"); s.add_argument("--title", default=""); s.add_argument("--vol-ma", type=int)
     s = sp.add_parser("check"); s.add_argument("ticker"); s.add_argument("date")
     s.add_argument("--lookback", type=int, default=120); s.add_argument("--zigzag", type=float, default=5)
     a = p.parse_args()
     if a.cmd == "schematic":
         spec = json.load(open(a.spec, encoding="utf-8"))
         d, warm = synth(spec)
-        draw(d, warm, a.out, spec.get("title", "示意图（合成数据）"), spec.get("mas", [50]), spec.get("marks", []))
+        weekly = bool(spec.get("weekly"))
+        draw(d, warm, a.out, spec.get("title", "示意图（合成数据）"), spec.get("mas", [10, 30, 40] if weekly else [50]),
+             spec.get("marks", []), weekly=weekly, relabel=True, vol_ma=spec.get("vol_ma"))
+    elif a.cmd == "anatomy":
+        anatomy(a.out)
     elif a.cmd == "case":
         mas = [int(x) for x in a.mas.split(",") if x]
         d = fetch(a.ticker, a.start, a.end, warm_days=int(max(mas) * (7 if a.weekly else 1.5)) + 30)
@@ -227,7 +275,7 @@ def main():
         start_i = d.index.searchsorted(pd.Timestamp(a.start))
         marks = json.load(open(a.marks, encoding="utf-8")) if a.marks else []
         title = "练习图" if a.hide else (a.title or a.ticker)
-        draw(d, start_i, a.out, title, mas, marks, hide=a.hide, weekly=a.weekly)
+        draw(d, start_i, a.out, title, mas, marks, hide=a.hide, weekly=a.weekly, vol_ma=a.vol_ma)
     else:
         check(a)
 
