@@ -53,28 +53,36 @@ MA_COLORS = {10: "#9467bd", 20: "#9467bd", 21: "#9467bd", 30: "#1f77b4", 40: "#f
 
 # ---------- 数据 ----------
 def fetch(ticker, start, end, warm_days=400):
-    """取日线。结果缓存在 CHART_TOOL_CACHE（默认 %LOCALAPPDATA%/chart_tool_cache）；被限流时自动重试。"""
+    """取日线。每只股票缓存一份完整历史（CHART_TOOL_CACHE，默认 %LOCALAPPDATA%/chart_tool_cache），之后按需截取；
+    缓存超过 7 天且请求的结束日在缓存之后才重新下载。被限流时重试 3 次。"""
     import os, time
-    import yfinance as yf
     s = (pd.Timestamp(start) - pd.Timedelta(days=warm_days)).strftime("%Y-%m-%d")
     cache = os.environ.get("CHART_TOOL_CACHE") or os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "chart_tool_cache")
     os.makedirs(cache, exist_ok=True)
-    fn = os.path.join(cache, f"{ticker.replace('^', '_')}_{s}_{end}.csv")
+    fn = os.path.join(cache, f"{ticker.replace('^', '_')}_full.csv")
+    d = None
     if os.path.exists(fn):
-        return pd.read_csv(fn, index_col=0, parse_dates=True)
-    for wait in (0, 10, 30, 60):
-        time.sleep(wait)
-        d = yf.download(ticker, start=s, end=end, progress=False, auto_adjust=False)
-        if not d.empty:
-            break
-    if d.empty:
-        sys.exit(f"没有取到 {ticker} 的行情（可能被限流，稍后再试）")
-    if isinstance(d.columns, pd.MultiIndex):
-        d.columns = d.columns.get_level_values(0)
-    d = d[["Open", "High", "Low", "Close", "Volume"]].dropna()
-    if pd.Timestamp(end) < pd.Timestamp.now() - pd.Timedelta(days=3):  # 历史区间才缓存，含最近几天的不缓存
+        d = pd.read_csv(fn, index_col=0, parse_dates=True)
+        stale = time.time() - os.path.getmtime(fn) > 7 * 86400 and pd.Timestamp(end) > d.index[-1] + pd.Timedelta(days=5)
+        if stale:
+            d = None
+    if d is None:
+        import yfinance as yf
+        for wait in (0, 15, 45):
+            time.sleep(wait)
+            d = yf.download(ticker, period="max", progress=False, auto_adjust=False)
+            if not d.empty:
+                break
+        if d.empty:
+            sys.exit(f"没有取到 {ticker} 的行情（可能已退市、代码不对，或被限流，稍后再试）")
+        if isinstance(d.columns, pd.MultiIndex):
+            d.columns = d.columns.get_level_values(0)
+        d = d[["Open", "High", "Low", "Close", "Volume"]].dropna()
         d.to_csv(fn)
-    return d
+    out = d[(d.index >= pd.Timestamp(s)) & (d.index < pd.Timestamp(end))]
+    if out.empty:
+        sys.exit(f"{ticker} 在 {s}～{end} 没有行情")
+    return out
 
 
 def to_weekly(d):
@@ -253,7 +261,17 @@ def check(a):
     y = d.iloc[max(0, i - 251):i + 1]
     hi52, lo52 = y.High.max(), y.Low.min()
     print(f"  距 52 周高点 {(r.Close / hi52 - 1) * 100:.1f}%，高于 52 周低点 {(r.Close / lo52 - 1) * 100:.1f}%")
-    print(f"  成交量 / 50 日均量 = {r.Volume / r.V50:.2f} 倍")
+    v20 = d["Volume"].rolling(20).mean().shift(1).iloc[i]
+    print(f"  成交量 / 50 日均量 = {r.Volume / r.V50:.2f} 倍；成交量 / 前 20 日均量 = {r.Volume / v20:.2f} 倍")
+    w10 = d.iloc[max(0, i - 9):i + 1]
+    print(f"  近 10 日区间幅度（最高 / 最低 − 1）= {(w10.High.max() / w10.Low.min() - 1) * 100:.1f}%")
+    ema = lambda x, n: x.ewm(span=n, adjust=False).mean()
+    dif = ema(d.Close, 12) - ema(d.Close, 26); dea = ema(dif, 9)
+    cross = (dif > dea).astype(int).diff()
+    up_i = cross.iloc[:i + 1][cross.iloc[:i + 1] == 1].index
+    dn_i = cross.iloc[:i + 1][cross.iloc[:i + 1] == -1].index
+    since = lambda idx: (i - d.index.get_loc(idx[-1])) if len(idx) else None
+    print(f"  日线 MACD（12,26,9）：DIF {'在' if dif.iloc[i] > dea.iloc[i] else '不在'} DEA 上方；最近金叉在 {since(up_i)} 天前，最近死叉在 {since(dn_i)} 天前")
     tpl = [("价格在 150、200 日线上方", r.Close > r.MA150 and r.Close > r.MA200),
            ("150 日线在 200 日线上方", r.MA150 > r.MA200),
            ("200 日线比 1 个月（21 天）前高", r.MA200 > d["MA200"].iloc[i - 21]),
