@@ -103,7 +103,7 @@ def main():
             if (bname, kind) != cur:
                 xml.append(f"<h1>{bname}·{kind}</h1>")
                 cur = (bname, kind)
-            xml.append(re.sub(r"（" + a.tag + str(d) + r"）(</h2>)", r"", sec, count=1))  # 按讲版里去掉只标本讲的标注
+            xml.append(re.sub(r"（" + a.tag + str(d) + r"）(</h2>)", r"\1", sec, count=1))  # 按讲版里去掉只标本讲的标注
             for img in re.findall(r"\[\[IMG:(.*?)\]\]", sec):
                 p = b / "图片" / img
                 if p.exists():
