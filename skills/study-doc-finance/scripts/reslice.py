@@ -4,7 +4,8 @@
 用法:
   python reslice.py 工作目录 [--out 按讲版] [--tag Day] [--days 1-21] [--check]
     工作目录下每个块一个子目录（如 入门、1-大盘与阶段），里面有 概念.xml、例题.xml、图片\\。
-    --check：只检查，不输出：列出没有标注的 h2、每讲收到多少节、哪些讲还是空的。
+    --check：只检查，不输出：列出没有标注的单元、每讲收到多少节、哪些讲还是空的。
+    标注规则：有 h2 的章节标在每个 h2 上；没有 h2 的 h1 章节标在 h1 上。
 输出：<out>\\DayNN\\概念.xml（该讲全部小节，按块顺序、概念在前例题在后）+ 图片\\ + 图片说明.json。
 """
 import argparse
@@ -24,19 +25,27 @@ H2 = re.compile(r"(<h2>.*?</h2>)", re.S)
 
 
 def parse_days(title, tag):
-    m = re.search(r"（([^（）]*" + tag + r"[^（）]*)）\s*</h2>$", title)
+    m = re.search(r"（([^（）]*" + tag + r"[^（）]*)）\s*</h[12]>$", title)
     if not m:
         return []
     return [int(x) for x in re.findall(tag + r"\s*(\d+)", m.group(1))]
 
 
 def split_sections(xml):
-    """返回 [(h2 标题, 小节全文)]；h1 和 h2 之前的内容（开头声明等）丢弃，按讲版自己写开头。"""
-    parts = H2.split(xml)
+    """切成单元 [(标题, 全文)]：有 h2 的 h1 按 h2 切（h1 到第一个 h2 之间的引言并入第一个 h2）；
+    没有 h2 的 h1 整章是一个单元，标题改成 h2。第一个 h1 之前的内容（开头声明等）丢弃。"""
     out = []
-    for i in range(1, len(parts), 2):
-        body = re.split(r"<h1>", parts[i + 1])[0]  # 小节到下一个 h1 为止
-        out.append((parts[i], parts[i] + body))
+    chunks = re.split(r"(<h1>.*?</h1>)", xml, flags=re.S)
+    for i in range(1, len(chunks), 2):
+        h1, body = chunks[i], chunks[i + 1]
+        parts = H2.split(body)
+        if len(parts) == 1:
+            t = h1.replace("<h1>", "<h2>").replace("</h1>", "</h2>")
+            out.append((t, t + body))
+            continue
+        intro = parts[0]
+        for j in range(1, len(parts), 2):
+            out.append((parts[j], parts[j] + (intro if j == 1 else "") + parts[j + 1]))
     return out
 
 
@@ -94,7 +103,7 @@ def main():
             if (bname, kind) != cur:
                 xml.append(f"<h1>{bname}·{kind}</h1>")
                 cur = (bname, kind)
-            xml.append(sec)
+            xml.append(re.sub(r"（" + a.tag + str(d) + r"）(</h2>)", r"", sec, count=1))  # 按讲版里去掉只标本讲的标注
             for img in re.findall(r"\[\[IMG:(.*?)\]\]", sec):
                 p = b / "图片" / img
                 if p.exists():
