@@ -163,7 +163,8 @@ def draw(d, show_from, out, title, mas, marks, hide=False, weekly=False, relabel
     cols = ["Low", "High"] + [f"MA{m}" for m in mas]
     lo_y = min(v[c].min() for c in cols if v[c].notna().any())
     hi_y = max(v[c].max() for c in cols if v[c].notna().any())
-    lo_y, hi_y = min([lo_y] + hl + [p for p in entry.dropna()]), max([hi_y] + hl + [p for p in exitp.dropna()])
+    tp = [t[1] for t in texts]
+    lo_y, hi_y = min([lo_y] + hl + tp + [p for p in entry.dropna()]), max([hi_y] + hl + tp + [p for p in exitp.dropna()])
     kw["ylim"] = (lo_y - (hi_y - lo_y) * 0.05, hi_y + (hi_y - lo_y) * 0.05)  # 均线、止损线不被截掉
     if hl:
         kw["hlines"] = dict(hlines=hl, colors="#555555", linestyle="--", linewidths=1.2)
