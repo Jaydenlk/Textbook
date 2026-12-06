@@ -19,7 +19,9 @@
       marks.json 例：[{"type": "entry", "date": "2024-10-15", "price": 11.0}, {"type": "stop", "price": 9.5},
                       {"type": "exit", "date": "2024-11-08", "price": 22.0}, {"type": "text", "date": "2024-10-16", "price": 17, "text": "跳空"}]
       --hide：隐藏股票名，横轴改为"第 N 天"，价格换算成首日收盘 = 100（百分比关系不变）。
-  python chart_tool.py check TICKER 2024-10-15 [--lookback 120] [--zigzag 5]
+  python chart_tool.py check TICKER 2024-10-15 [--lookback 120] [--zigzag 5] [--hide]
+      --hide：练习题用，只输出比值，不出股票名、日期、真实价格。
+  python chart_tool.py dist ^GSPC 2020-01-15 2020-03-01 [--light 0.4]    # 出货日统计
       输出该日：收盘与 20/50/150/200 日线、均线方向、距 52 周高低点、成交量 / 50 日均量、跳空幅度、
       近 lookback 天的各次回调幅度（zigzag 阈值 %），以及之后 20 个交易日最大涨跌（"揭晓"用）。
 """
@@ -35,6 +37,12 @@ from matplotlib.ticker import FuncFormatter
 import mplfinance as mpf
 import pandas as pd
 
+for _st in (sys.stdout, sys.stderr):  # 中文 Windows 默认 GBK，统一 UTF-8 输出
+    try:
+        _st.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "sans-serif"]
 plt.rcParams["axes.unicode_minus"] = False
 MC = mpf.make_marketcolors(up="#d62728", down="#2ca02c", inherit=True)
@@ -45,14 +53,28 @@ MA_COLORS = {10: "#9467bd", 20: "#9467bd", 21: "#9467bd", 30: "#1f77b4", 40: "#f
 
 # ---------- 数据 ----------
 def fetch(ticker, start, end, warm_days=400):
+    """取日线。结果缓存在 CHART_TOOL_CACHE（默认 %LOCALAPPDATA%/chart_tool_cache）；被限流时自动重试。"""
+    import os, time
     import yfinance as yf
     s = (pd.Timestamp(start) - pd.Timedelta(days=warm_days)).strftime("%Y-%m-%d")
-    d = yf.download(ticker, start=s, end=end, progress=False, auto_adjust=False)
+    cache = os.environ.get("CHART_TOOL_CACHE") or os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "chart_tool_cache")
+    os.makedirs(cache, exist_ok=True)
+    fn = os.path.join(cache, f"{ticker.replace('^', '_')}_{s}_{end}.csv")
+    if os.path.exists(fn):
+        return pd.read_csv(fn, index_col=0, parse_dates=True)
+    for wait in (0, 10, 30, 60):
+        time.sleep(wait)
+        d = yf.download(ticker, start=s, end=end, progress=False, auto_adjust=False)
+        if not d.empty:
+            break
     if d.empty:
-        sys.exit(f"没有取到 {ticker} 的行情")
+        sys.exit(f"没有取到 {ticker} 的行情（可能被限流，稍后再试）")
     if isinstance(d.columns, pd.MultiIndex):
         d.columns = d.columns.get_level_values(0)
-    return d[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    d = d[["Open", "High", "Low", "Close", "Volume"]].dropna()
+    if pd.Timestamp(end) < pd.Timestamp.now() - pd.Timedelta(days=3):  # 历史区间才缓存，含最近几天的不缓存
+        d.to_csv(fn)
+    return d
 
 
 def to_weekly(d):
@@ -209,22 +231,29 @@ def zigzag_pullbacks(s_high, s_low, thr):
 
 
 def check(a):
+    """--hide：练习题用，不输出股票名、日期、真实价格，只输出比值和百分比（和 case --hide 的图对得上）。"""
     end = (pd.Timestamp(a.date) + pd.Timedelta(days=45)).strftime("%Y-%m-%d")
-    d = fetch(a.ticker, a.date, end, warm_days=420)
+    d = fetch(a.ticker, a.date, end, warm_days=760)
     for m in (20, 50, 150, 200):
         d[f"MA{m}"] = d["Close"].rolling(m).mean()
     d["V50"] = d["Volume"].rolling(50).mean()
     i = d.index.get_indexer([pd.Timestamp(a.date)], method="pad")[0]
-    r = d.iloc[i]
-    print(f"{a.ticker} {d.index[i].date()} 收盘 {r.Close:.2f}")
+    r, H = d.iloc[i], a.hide
+    pct = lambda x, y: f"{(x / y - 1) * 100:+.1f}%"
+    print("练习图（已隐藏股票名、日期、价格）" if H else f"{a.ticker} {d.index[i].date()} 收盘 {r.Close:.2f}")
     for m in (20, 50, 150, 200):
         ma, ma_prev = r[f"MA{m}"], d[f"MA{m}"].iloc[i - 20]
-        print(f"  {m} 日线 {ma:.2f}：价格在{'上方' if r.Close > ma else '下方'}；比 20 天前{'上升' if ma > ma_prev else '下降'}（{ma_prev:.2f} → {ma:.2f}）")
-    print(f"  150 日线{'在' if r.MA150 > r.MA200 else '不在'} 200 日线上方")
+        if pd.isna(ma):
+            print(f"  {m} 日线：历史不足，无值"); continue
+        if H:
+            print(f"  价格相对 {m} 日线 {pct(r.Close, ma)}；{m} 日线比 20 天前 {pct(ma, ma_prev)}")
+        else:
+            print(f"  {m} 日线 {ma:.2f}：价格在{'上方' if r.Close > ma else '下方'}；比 20 天前{'上升' if ma > ma_prev else '下降'}（{ma_prev:.2f} → {ma:.2f}）")
+    print(f"  150 日线{'在' if r.MA150 > r.MA200 else '不在'} 200 日线上方（相差 {pct(r.MA150, r.MA200)}）")
     y = d.iloc[max(0, i - 251):i + 1]
-    print(f"  距 52 周高点 {(r.Close / y.High.max() - 1) * 100:.1f}%，高于 52 周低点 {(r.Close / y.Low.min() - 1) * 100:.1f}%")
-    print(f"  成交量 / 50 日均量 = {r.Volume / r.V50:.2f} 倍")
     hi52, lo52 = y.High.max(), y.Low.min()
+    print(f"  距 52 周高点 {(r.Close / hi52 - 1) * 100:.1f}%，高于 52 周低点 {(r.Close / lo52 - 1) * 100:.1f}%")
+    print(f"  成交量 / 50 日均量 = {r.Volume / r.V50:.2f} 倍")
     tpl = [("价格在 150、200 日线上方", r.Close > r.MA150 and r.Close > r.MA200),
            ("150 日线在 200 日线上方", r.MA150 > r.MA200),
            ("200 日线比 1 个月（21 天）前高", r.MA200 > d["MA200"].iloc[i - 21]),
@@ -235,18 +264,40 @@ def check(a):
     print("  第二阶段趋势模板（相对强度评级需另查）：")
     for name, ok in tpl:
         print(f"    {'✓' if ok else '✗'} {name}")
-    up_m = sum(1 for k in range(1, 7) if d["MA200"].iloc[i - 21 * (k - 1)] > d["MA200"].iloc[i - 21 * k])
-    print(f"    200 日线连续上升的月数（每 21 天比一次）：{up_m if up_m < 6 else '≥6'}")
+    up_m = 0
+    for k in range(1, 13):
+        cur, prev = d["MA200"].iloc[i - 21 * (k - 1)], d["MA200"].iloc[i - 21 * k] if i - 21 * k >= 0 else float("nan")
+        if pd.isna(prev) or not cur > prev:
+            break
+        up_m += 1
+    print(f"    200 日线连续上升的月数（每 21 天比一次，最多数 12）：{up_m if up_m < 12 else '≥12'}")
+    w50 = d.iloc[max(0, i - 49):i + 1]
+    above = (w50.Close > w50.MA50)
+    print(f"  近 50 天：收在 50 日线上方 {int(above.sum())} 天，穿越 50 日线 {int((above != above.shift()).iloc[1:].sum())} 次")
     prev = d.iloc[i - 1]
-    print(f"  开盘相对前收跳空 {(r.Open / prev.Close - 1) * 100:+.1f}%（前收 {prev.Close:.2f}，今开 {r.Open:.2f}）")
+    print(f"  开盘相对前收跳空 {(r.Open / prev.Close - 1) * 100:+.1f}%" + ("" if H else f"（前收 {prev.Close:.2f}，今开 {r.Open:.2f}）"))
     w = d.iloc[max(0, i - a.lookback):i + 1]
     pb = zigzag_pullbacks(w.High, w.Low, a.zigzag)
     print(f"  近 {a.lookback} 天回调（阈值 {a.zigzag}%）：")
-    for h_d, h_v, l_d, l_v, p in pb:
-        print(f"    {h_d} 高 {h_v} → {l_d} 低 {l_v}：回调 {p}%")
+    for n_, (h_d, h_v, l_d, l_v, p) in enumerate(pb, 1):
+        print(f"    第 {n_} 次：回调 {p}%" if H else f"    {h_d} 高 {h_v} → {l_d} 低 {l_v}：回调 {p}%")
     nxt = d.iloc[i + 1:i + 21]
     if len(nxt):
         print(f"  之后 {len(nxt)} 个交易日：最高涨 {(nxt.High.max() / r.Close - 1) * 100:+.1f}%，最低点 {(nxt.Low.min() / r.Close - 1) * 100:+.1f}%，第 {len(nxt)} 天收盘 {(nxt.Close.iloc[-1] / r.Close - 1) * 100:+.1f}%")
+
+
+def dist(a):
+    """出货日统计。TTT 讲师口径（Day1 02:18:01、02:18:40）：下跌日且成交量 > 前一日且 > 50 日均量；
+    或轻微上涨日（涨幅 < --light%，逐字稿没给数值，默认 0.4 是假设）且成交量 > 前一日。"""
+    d = fetch(a.ticker, a.start, a.end, warm_days=120)
+    d["V50"], d["chg"], d["vprev"] = d.Volume.rolling(50).mean(), d.Close.pct_change() * 100, d.Volume.shift(1)
+    x = d[a.start:a.end]
+    down = (x.chg < 0) & (x.Volume > x.vprev) & (x.Volume > x.V50)
+    light = (x.chg >= 0) & (x.chg < a.light) & (x.Volume > x.vprev)
+    print(f"{a.ticker} {a.start}~{a.end} 出货日（轻微上涨阈值 {a.light}%，假设值）：")
+    for dt, r in x[down | light].iterrows():
+        print(f"  {dt.date()} {'下跌日' if r.chg < 0 else '轻微上涨日'} 涨跌 {r.chg:+.2f}%  量/前日 {r.Volume / r.vprev:.2f}  量/50日均量 {r.Volume / r.V50:.2f}")
+    print(f"  合计 {int((down | light).sum())} 个")
 
 
 def main():
@@ -258,7 +309,8 @@ def main():
     s.add_argument("--mas", default="50,150,200"); s.add_argument("--weekly", action="store_true"); s.add_argument("--hide", action="store_true")
     s.add_argument("--marks"); s.add_argument("--title", default=""); s.add_argument("--vol-ma", type=int)
     s = sp.add_parser("check"); s.add_argument("ticker"); s.add_argument("date")
-    s.add_argument("--lookback", type=int, default=120); s.add_argument("--zigzag", type=float, default=5)
+    s.add_argument("--lookback", type=int, default=120); s.add_argument("--zigzag", type=float, default=5); s.add_argument("--hide", action="store_true")
+    s = sp.add_parser("dist"); s.add_argument("ticker"); s.add_argument("start"); s.add_argument("end"); s.add_argument("--light", type=float, default=0.4)
     a = p.parse_args()
     if a.cmd == "schematic":
         spec = json.load(open(a.spec, encoding="utf-8"))
@@ -277,6 +329,8 @@ def main():
         marks = json.load(open(a.marks, encoding="utf-8")) if a.marks else []
         title = "练习图" if a.hide else (a.title or a.ticker)
         draw(d, start_i, a.out, title, mas, marks, hide=a.hide, weekly=a.weekly, vol_ma=a.vol_ma)
+    elif a.cmd == "dist":
+        dist(a)
     else:
         check(a)
 
