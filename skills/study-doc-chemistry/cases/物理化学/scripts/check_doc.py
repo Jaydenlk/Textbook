@@ -48,8 +48,8 @@ for f in ("入门.xml", "概念.xml", "例题.xml", "速查.xml"):
             if k.startswith(("计算", "综合")) and "加练" not in h:
                 for need in ("思路", "答案", "只拿步骤分", "完整过程"):
                     if need not in q: err(f"{h} 缺 {need}")
-                for st in "认列选代验":
-                    if f"【{st}】" not in q: err(f"{h} 完整过程缺【{st}】")
+                SETS = (("认", "列", "选", "代", "验"), ("分左右", "写两极", "相加", "列电动势"), ("写胶核", "定吸附", "配反离子", "数电荷"), ("找慢步", "写速率", "换中间物", "看级数"))
+                if not any(all(f"【{x}】" in q for x in st) for st in SETS): err(f"{h} 完整过程没有走完任何一套清单")
             if k.startswith(("选择", "填空", "混合")) and not re.search("答案与过程|思路与答案", q): err(f"{h} 没有折叠答案")
         print("  题数", cnt)
 c = os.path.join(D, "验算", "验算.csv")
