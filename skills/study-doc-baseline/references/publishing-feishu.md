@@ -16,7 +16,7 @@
 ## 3. 图片
 
 - 改写稿里图片一律写占位段落 `<p>[[IMG:文件名.png]]</p>`。
-- 发布时：`docs +media-insert --file <相对路径> --selection-with-ellipsis "[[IMG:文件名.png]]"` 把图插到占位后面，再 `block_delete` 删掉占位段落。
+- 发布时：`docs +media-insert --file <相对路径>` 把图插到文末，再用 `docs +update --command block_move_after --block-id <占位段落> --src-block-ids <图片块>` 移到占位后面，最后 `block_delete` 删掉占位段落。（lark-cli 1.0.101 起 `+media-insert` 不再支持 `--selection-with-ellipsis`。）
 - `--file` 只接受当前目录下的相对路径。
 - 整页教材图宽度设 800。
 - **复制文档后整篇覆盖会丢图**（`overwrite` 不保留图片），所以不要走"复制再覆盖"，走"新建 + 插图"。

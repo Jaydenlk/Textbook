@@ -106,9 +106,12 @@ def insert_images(doc, imgs):
         already = k + 1 < len(kids) and byid[kids[k + 1]]["block_type"] == IMAGE_BLOCK
         if not already:
             width = ["--width", str(CFG.get("book_image_width", 800))] if "book" in name else []
-            cli("docs", "+media-insert", "--as", "user", "--doc", doc, "--file", f"{img_dir}/{name}",
-                "--selection-with-ellipsis", ph, "--align", "center", "--caption", caps.get(name, ""),
-                *width, cwd=CFG["work_dir"])
+            r = cli("docs", "+media-insert", "--as", "user", "--doc", doc, "--file", f"{img_dir}/{name}",
+                    "--align", "center", "--caption", caps.get(name, ""), *width, cwd=CFG["work_dir"]) or {}
+            bid = (r.get("data") or {}).get("block_id") or next(
+                b["block_id"] for b in reversed(all_blocks(doc)) if b["block_type"] == IMAGE_BLOCK)
+            cli("docs", "+update", "--as", "user", "--doc", doc, "--command", "block_move_after",
+                "--block-id", ph_ids[0], "--src-block-ids", bid)
         for bid in ph_ids:
             cli("docs", "+update", "--as", "user", "--doc", doc, "--command", "block_delete", "--block-id", bid)
         print("img", name, "ok" + (" (only removed placeholder)" if already else ""))
