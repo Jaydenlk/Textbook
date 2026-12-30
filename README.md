@@ -7,7 +7,9 @@
 | `study-doc-baseline` 基座 | 所有科目共用：读者定位、分层折叠、思路清单原则、配图、验算审核、飞书发布、工具脚本 | — |
 | `study-doc-science` 理科 | 数学、物理等重推导和计算的课程 | 高等数学·不定积分（4 篇，约 360 题全部验算） |
 | `study-doc-programming` 程序 | Python 等编程课 | Python·程序认知入门 + 循环（3 篇，86 题全部运行验算） |
-| 工科、文科等 | 后续迭代 | — |
+| `study-doc-chemistry` 化学 / 化工 | 波谱分析、化工原理、物理化学等 | 波谱分析（全套）、化工原理（5 章）；物理化学进行中 |
+| `study-doc-finance` 金融 | 交易等技能导向的课 | TTT 趋势交易（全套） |
+| 文科等 | 后续迭代 | — |
 
 ## 核心思路
 
@@ -37,6 +39,8 @@ skills/
 │   ├── SKILL.md
 │   ├── references/                # 思路清单设计、数学写作、sympy 验算、数学踩坑
 │   └── templates/                 # 数学例题、概念篇、混合练习
+├── study-doc-chemistry/           # 化学 / 化工模块：SKILL.md + references + cases（每门课一个案例）
+├── study-doc-finance/             # 金融模块：同上，另有图表和计算脚本
 └── study-doc-programming/         # 程序模块
     ├── SKILL.md
     ├── references/                # 程序写作规范（三步走/单词本/题型清单）、运行验算、程序踩坑
